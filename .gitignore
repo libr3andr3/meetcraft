@@ -1,0 +1,5 @@
+target/
+plan/
+*.cany/
+study/shots/
+dist/

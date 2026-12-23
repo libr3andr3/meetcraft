@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=MeetCraft
+GenericName=Video Meetings
+Comment=Start a video meeting and invite people with a link
+Exec=meetcraft %u
+Icon=tech.yaya.meetcraft
+Terminal=false
+Categories=Network;VideoConference;
+Keywords=meet;meeting;video;call;conference;reunión;llamada;
+MimeType=x-scheme-handler/meetcraft;
+StartupWMClass=tech.yaya.meetcraft
+StartupNotify=true

@@ -1,0 +1,18 @@
+[package]
+name = "meetcraft-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+meetcraft-model.workspace = true
+meetcraft-proto.workspace = true
+meetcraft-engine.workspace = true
+meetcraft-net.workspace = true
+meetcraft-media = { workspace = true, default-features = false }
+serde_json.workspace = true
+log.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,39 @@
+# MeetCraft's entry for the ArtCraft Launcher's catalog (getartcraft.com/launcher-catalog.toml),
+# shaped like the other community apps' there. The ArtCraft team adds it, with the hosted icon
+# (from apps/meetcraft/desktop/tech.yaya.meetcraft.svg) and the releases, and signs the catalog.
+[[apps]]
+bundle = "tech.yaya.meetcraft"
+color = [18, 122, 107]
+former_bundles = []
+former_ids = []
+former_names = []
+id = "meetcraft"
+binary = "meetcraft"
+website = "https://github.com/libr3andr3/meetcraft"
+deb_package = "meetcraft"
+desktop_categories = ["Network"]
+startup_wm_class = "tech.yaya.meetcraft"
+ink_dark = [94, 214, 194]
+ink_light = [14, 97, 85]
+kind = "community"
+name = "MeetCraft"
+publisher = "yaya.tech"
+repo = "libr3andr3/meetcraft"
+site = "https://github.com/libr3andr3/meetcraft"
+tagline = "Video meetings"
+[apps.details]
+headline = "Free video meetings, on a server of your own."
+about = "An open-source meeting app by yaya.tech, written in Rust. Start a meeting, send a link, and people join from their browser with nothing to install. You run the server yourself. Early, but it holds meetings, and it can be driven by AI agents through its MCP server."
+platforms = "Linux; guests join from a browser"
+[[apps.details.features]]
+title = "Meetings"
+text = "Audio, video, chat, raised hands, a waiting room and host tools, over open standards (WebRTC, Opus, VP8)."
+[[apps.details.features]]
+title = "Guests by link"
+text = "Invite people with a link they open in a browser."
+[[apps.details.features]]
+title = "Screen sharing"
+text = "Share a screen or a window, and let someone control it when you allow them to."
+[[apps.details.features]]
+title = "The suite and agents"
+text = "Invitations go out through MailCraft; a CLI and an MCP server run the same commands as the window."

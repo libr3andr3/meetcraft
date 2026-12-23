@@ -1,0 +1,15 @@
+[package]
+name = "meetcraft-proto"
+description = "MeetCraft's signalling: the messages between a client and a server, and the server's rooms, with no I/O."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+meetcraft-model.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,16 @@
+[package]
+name = "meetcraft-engine"
+description = "MeetCraft's engine: the client's session and the command registry. No I/O."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+meetcraft-model.workspace = true
+meetcraft-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,16 @@
+[package]
+name = "meetcraft-ui-egui"
+description = "MeetCraft's egui front end; swappable: nothing below depends on it."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+meetcraft-model.workspace = true
+meetcraft-engine.workspace = true
+egui = { workspace = true, features = ["monochrome_emoji_fonts"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

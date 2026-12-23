@@ -1,0 +1,23 @@
+[package]
+name = "meetcraft-net"
+description = "MeetCraft's sockets: the signalling connection of a client and the listener of a server."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+meetcraft-model.workspace = true
+meetcraft-proto.workspace = true
+meetcraft-engine.workspace = true
+tungstenite.workspace = true
+getrandom.workspace = true
+log.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rcgen = "0.14"
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

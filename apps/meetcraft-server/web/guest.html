@@ -1,0 +1,324 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: MeetCraft contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeetCraft</title>
+<style>
+  :root { --stage:#14171c; --bar:#1b1f26; --tile:#232830; --edge:#343b47; --text:#eef1f5; --dim:#9aa4b2; --hover:#2c333d; --accent:#3fc1a9; --warm:#e06a1b; --danger:#d13438; --ok:#4cc984; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--stage); color: var(--text); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+  .hidden { display: none !important; }
+  /* The door: a name, and in. */
+  #door { margin: auto; width: min(420px, 92vw); text-align: center; }
+  #door h1 { font-size: 26px; font-weight: 600; margin: 0 0 4px; }
+  #door h1 b { color: var(--accent); font-weight: 600; }
+  #door p { color: var(--dim); margin: 6px 0 18px; }
+  #door input { width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--edge); background: var(--tile); color: var(--text); font: inherit; margin-bottom: 10px; }
+  .pill { background: var(--accent); color: #06201b; padding: 11px 22px; border-radius: 10px; font-weight: 600; }
+  .pill.red { background: var(--danger); color: #fff; }
+  #note { color: var(--dim); min-height: 22px; margin-top: 14px; }
+  /* The meeting. */
+  #top { background: var(--bar); padding: 9px 14px; display: flex; gap: 12px; align-items: baseline; }
+  #top .id { color: var(--dim); font-size: 13px; }
+  #main { flex: 1; display: flex; min-height: 0; }
+  #stage { flex: 1; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  #share { flex: 1; background: #000; border-radius: 10px; min-height: 0; position: relative; }
+  #share video { width: 100%; height: 100%; object-fit: contain; }
+  #share span { position: absolute; left: 8px; top: 8px; background: rgba(0,0,0,.6); padding: 3px 9px; border-radius: 6px; font-size: 13px; }
+  #tiles { flex: 1; display: grid; gap: 8px; grid-auto-rows: 1fr; min-height: 0; }
+  #tiles.strip { flex: 0 0 112px; display: flex; justify-content: center; }
+  #tiles.strip .tile { width: 199px; }
+  .tile { background: var(--tile); border: 1px solid var(--edge); border-radius: 10px; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; min-height: 0; }
+  .tile.hand { border: 2px solid var(--warm); }
+  .tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+  .avatar { width: 30%; max-width: 140px; aspect-ratio: 1; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: clamp(16px, 5vw, 52px); color: #fff; }
+  .plate { position: absolute; left: 6px; bottom: 6px; background: rgba(0,0,0,.6); padding: 2px 9px; border-radius: 6px; font-size: 13px; display: flex; gap: 6px; align-items: center; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  .dot.off { background: var(--danger); }
+  .raised { position: absolute; left: 8px; top: 8px; background: var(--warm); border-radius: 50%; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; font-size: 14px; }
+  .react { position: absolute; right: 12px; top: 8px; font-size: 28px; }
+  #bar { background: var(--bar); padding: 6px 10px; display: flex; gap: 2px; align-items: center; justify-content: center; }
+  .tool { width: 84px; height: 56px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11.5px; color: var(--dim); position: relative; }
+  .tool:hover, .tool.lit { background: var(--hover); }
+  .tool svg { width: 24px; height: 24px; stroke: var(--text); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .tool.off svg { stroke: var(--danger); }
+  .tool.lit svg { stroke: var(--ok); }
+  .badge { position: absolute; right: 16px; top: 4px; background: var(--danger); color: #fff; border-radius: 8px; font-size: 10.5px; padding: 0 5px; }
+  #leave { margin-left: auto; }
+  #chat { width: 320px; background: #f8f9fb; color: #1d2330; display: flex; flex-direction: column; padding: 12px; gap: 8px; }
+  #chat h2 { font-size: 15px; margin: 0; }
+  #msgs { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+  .msg small { color: #5a6273; display: block; font-size: 12px; }
+  .msg div { background: #fff; border-radius: 8px; padding: 6px 9px; display: inline-block; white-space: pre-wrap; word-break: break-word; }
+  .msg.mine div { background: #ddf3ee; }
+  #chat form { display: flex; gap: 6px; }
+  #chat input { flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid #b8c0cd; font: inherit; }
+  #chat form button { background: #e8ecf2; border-radius: 8px; padding: 0 12px; color: #1d2330; }
+  #toast { position: fixed; left: 50%; top: 52px; transform: translateX(-50%); background: var(--hover); padding: 8px 14px; border-radius: 8px; max-width: 80vw; }
+  @media (max-width: 760px) { #chat { position: fixed; inset: 0 0 68px auto; width: min(320px, 100vw); } .tool { width: 60px; } }
+</style>
+</head>
+<body>
+<div id="door">
+  <h1><b>Meet</b>Craft</h1>
+  <p id="what">Join the meeting from this browser. Nothing to install.</p>
+  <input id="name" placeholder="Your name" maxlength="64" autocomplete="name">
+  <input id="number" class="hidden" placeholder="Meeting number" inputmode="numeric">
+  <input id="pass" class="hidden" placeholder="Passcode">
+  <button id="go" class="pill">Join</button>
+  <div id="note"></div>
+</div>
+<div id="top" class="hidden"><b id="topic"></b><span class="id" id="mid"></span><span class="id" id="locked"></span></div>
+<div id="main" class="hidden">
+  <div id="stage">
+    <div id="tiles"></div>
+    <div id="share" class="hidden"><video autoplay playsinline muted></video><span></span></div>
+  </div>
+  <div id="chat" class="hidden">
+    <h2>Chat</h2>
+    <div id="msgs"></div>
+    <form><input placeholder="Message everyone" maxlength="2000"><button>Send</button></form>
+  </div>
+</div>
+<div id="bar" class="hidden">
+  <button class="tool off" id="mic"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4M8.5 21h7"/></svg><span>Unmute</span></button>
+  <button class="tool off" id="cam"><svg viewBox="0 0 24 24"><rect x="2.5" y="6.5" width="13" height="11" rx="2.5"/><path d="M16.5 12l5-4.5v9z"/></svg><span>Start video</span></button>
+  <button class="tool" id="shr"><svg viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="13" rx="2.5"/><path d="M12 14.5V8M9 10.5l3-3 3 3M8 20.5h8"/></svg><span>Share</span></button>
+  <button class="tool" id="hnd"><svg viewBox="0 0 24 24"><path d="M8 13V7M10.6 13V4.5M13.2 13V4M15.8 13V5.5M7 16l-3-4"/><rect x="6.9" y="11" width="10" height="9.5" rx="4"/></svg><span>Raise hand</span></button>
+  <button class="tool" id="cht"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="3.5"/><path d="M7 16v4.5l5-4.5"/></svg><span>Chat</span><i class="badge hidden"></i></button>
+  <button class="pill red" id="leave">Leave</button>
+</div>
+<div id="toast" class="hidden"></div>
+<script>
+"use strict";
+// MeetCraft's guest page: a participant like any other, over the same signalling the app uses
+// (JSON over a WebSocket) and the same media (WebRTC: Opus and VP8 through the server).
+const LISTEN = 3, VIDEO = 6;
+const $ = (id) => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+const pathId = (location.pathname.match(/^\/j\/([\d\s-]+)/) || [])[1] || "";
+const S = { ws: null, pc: null, me: null, meeting: null, mic: null, cam: null, screen: null, micT: null, camT: null, screenT: null,
+            slots: [], watch: [], unread: 0, chatOpen: false, retry: null, over: false, reactions: {} };
+
+const digits = (s) => (s || "").replace(/\D/g, "");
+const shownId = (id) => id.replace(/^(\d{3})(\d{3})(\d+)$/, "$1 $2 $3");
+const initials = (n) => { const w = n.trim().split(/\s+/); return ((w[0] || "?")[0] + (w.length > 1 ? w[w.length - 1][0] : "")).toUpperCase(); };
+const hue = (n) => { let h = 2166136261; for (const c of new TextEncoder().encode(n)) h = Math.imul(h ^ c, 16777619) >>> 0;
+  return ["#2f7dd1", "#127a6b", "#b35c1e", "#8e4ec6", "#c23b6e", "#4b7f2a", "#3a5bc7", "#a16b0a"][h % 8]; };
+function toast(text) { const t = $("toast"); t.textContent = text; t.classList.remove("hidden"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add("hidden"), 4000); }
+function note(text) { $("note").textContent = text; }
+const send = (m) => { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(m)); };
+const mine = () => S.meeting && S.meeting.participants.find((p) => p.id === S.me);
+
+// ---- the door
+$("name").value = q.get("name") || localStorage.getItem("meetcraft-name") || "";
+if (!pathId) { $("number").classList.remove("hidden"); $("pass").classList.remove("hidden"); $("what").textContent = "Join a meeting from this browser."; }
+$("go").onclick = join;
+$("name").onkeydown = (e) => { if (e.key === "Enter") join(); };
+
+function join() {
+  const name = $("name").value.trim();
+  const meeting = digits(pathId || $("number").value);
+  if (!name) return note("Type your name first.");
+  if (meeting.length < 9) return note("That is not a meeting number.");
+  localStorage.setItem("meetcraft-name", name);
+  clearTimeout(S.retry);
+  note("Connecting…");
+  if (S.ws) { S.ws.onclose = null; S.ws.close(); }
+  const ws = S.ws = new WebSocket(`wss://${location.host}/ws`);
+  ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } handle(m, { name, meeting, passcode: q.get("pwd") || $("pass").value.trim() }); };
+  ws.onclose = () => { if (S.me && !S.over) { end("The connection to the meeting was lost. Joining again…"); S.over = false; S.retry = setTimeout(() => { S.retry = null; join(); }, 2000); } else if (!S.over && !S.retry) note("The server can't be reached."); };
+  clearInterval(join.ping); join.ping = setInterval(() => send({ type: "ping" }), 20000);
+}
+
+function handle(m, who) {
+  switch (m.type) {
+    case "welcome": send({ type: "join", meeting: who.meeting, passcode: who.passcode, name: who.name }); break;
+    case "joined":
+      S.me = m.you; S.meeting = m.meeting; S.over = false;
+      for (const id of ["door"]) $(id).classList.add("hidden");
+      for (const id of ["top", "main", "bar"]) $(id).classList.remove("hidden");
+      for (const c of m.meeting.chat) addChat(c, true);
+      startMedia().catch((e) => toast("Audio and video couldn't start: " + e.message));
+      render();
+      break;
+    case "waiting": note("Waiting for the host to let you in…"); break;
+    case "denied": end("The host didn't let you in."); break;
+    case "removed": end("The host removed you from the meeting."); break;
+    case "ended": end("The meeting has ended."); break;
+    case "participant_joined": if (S.meeting) { S.meeting.participants.push(m.participant); toast(m.participant.name + " joined."); render(); } break;
+    case "participant_left": if (S.meeting) { const p = S.meeting.participants.find((p) => p.id === m.id); S.meeting.participants = S.meeting.participants.filter((p) => p.id !== m.id); if (p) toast(p.name + " left."); render(); } break;
+    case "participant_changed": if (S.meeting) { const i = S.meeting.participants.findIndex((p) => p.id === m.participant.id); if (i >= 0) S.meeting.participants[i] = m.participant; render(); } break;
+    case "meeting_changed": if (S.meeting) { Object.assign(S.meeting, { topic: m.topic, locked: m.locked, waiting_room: m.waiting_room }); render(); } break;
+    case "chat": addChat(m.message, false); break;
+    case "reaction": S.reactions[m.from] = m.emoji; render(); setTimeout(() => { if (S.reactions[m.from] === m.emoji) { delete S.reactions[m.from]; render(); } }, 3000); break;
+    case "muted_by_host": if (S.mic) S.mic.enabled = false; toast("The host muted you."); break;
+    case "asked_to_unmute": toast("The host asks you to unmute."); break;
+    case "answer": if (S.pc) S.pc.setRemoteDescription({ type: "answer", sdp: m.sdp }).catch((e) => toast("Audio and video couldn't connect: " + e.message)); break;
+    case "error":
+      if (!S.me && m.code === "no_such_meeting") { note("The meeting hasn't started yet. This page joins as soon as it does…"); S.retry = setTimeout(() => { S.retry = null; join(); }, 3000); }
+      else if (!S.me) note(m.message);
+      else toast(m.message);
+      break;
+  }
+}
+
+function end(why) {
+  S.over = true;
+  for (const t of [S.mic, S.cam, S.screen]) if (t) t.stop();
+  if (S.pc) S.pc.close();
+  if (S.ws) S.ws.close();
+  S.me = null; S.meeting = null; S.pc = null; S.mic = S.cam = S.screen = null;
+  for (const id of ["top", "main", "bar"]) $(id).classList.add("hidden");
+  $("door").classList.remove("hidden"); $("go").textContent = "Join again"; note(why);
+}
+
+// ---- media: one fixed offer, as the app makes it (see docs/architecture.md)
+async function startMedia() {
+  const pc = S.pc = new RTCPeerConnection();
+  S.micT = pc.addTransceiver("audio", { direction: "sendonly" });
+  const listen = []; for (let i = 0; i < LISTEN; i++) listen.push(pc.addTransceiver("audio", { direction: "recvonly" }));
+  S.camT = pc.addTransceiver("video", { direction: "sendonly" });
+  S.screenT = pc.addTransceiver("video", { direction: "sendonly" });
+  S.slots = []; for (let i = 0; i < VIDEO; i++) S.slots.push({ t: pc.addTransceiver("video", { direction: "recvonly" }), stream: null });
+  pc.ontrack = (e) => {
+    // As little waiting as the network allows: a conversation, not a broadcast.
+    try { e.receiver.jitterBufferTarget = 0; } catch {}
+    try { e.receiver.playoutDelayHint = 0; } catch {}
+    const stream = new MediaStream([e.track]);
+    if (e.track.kind === "audio") { const a = new Audio(); a.autoplay = true; a.srcObject = stream; a.play().catch(() => {}); S.audios = (S.audios || []).concat(a); }
+    else { const slot = S.slots.find((s) => s.t === e.transceiver); if (slot) { slot.stream = stream; render(); } }
+  };
+  pc.onconnectionstatechange = () => { if (pc.connectionState === "connected") { S.watchSent = false; render(); } if (pc.connectionState === "failed") toast("Audio and video lost their connection."); };
+  await pc.setLocalDescription(await pc.createOffer());
+  // No addresses of this computer are sent: the browser reaches the server, never the reverse.
+  send({ type: "offer", sdp: pc.localDescription.sdp.split("\r\n").filter((l) => !l.startsWith("a=candidate")).join("\r\n") });
+  if (q.get("unmute")) await toggleMic();
+  if (q.get("video")) await toggleCam();
+  if (q.get("report")) setTimeout(report, 7000);
+}
+
+async function toggleMic() {
+  const p = mine(); if (!p) return;
+  if (p.muted) {
+    try { if (!S.mic) { S.mic = (await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })).getAudioTracks()[0]; await S.micT.sender.replaceTrack(S.mic); } }
+    catch { return toast("The microphone isn't available (the browser or the system refused it)."); }
+    S.mic.enabled = true; send({ type: "set_muted", muted: false });
+  } else { if (S.mic) S.mic.enabled = false; send({ type: "set_muted", muted: true }); }
+}
+
+async function toggleCam() {
+  const p = mine(); if (!p) return;
+  if (!p.video) {
+    try { S.cam = (await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 30 } } })).getVideoTracks()[0]; S.cam.contentHint = "motion"; }
+    catch { return toast("The camera isn't available (the browser or the system refused it)."); }
+    await S.camT.sender.replaceTrack(S.cam); await tune(S.camT.sender, 1000000, "maintain-framerate"); send({ type: "set_video", on: true });
+  } else { if (S.cam) S.cam.stop(); S.cam = null; await S.camT.sender.replaceTrack(null); send({ type: "set_video", on: false }); }
+  render();
+}
+
+async function toggleShare() {
+  const p = mine(); if (!p) return;
+  const stop = async () => { if (S.screen) S.screen.stop(); S.screen = null; await S.screenT.sender.replaceTrack(null); send({ type: "set_sharing", on: false }); render(); };
+  if (p.sharing) return stop();
+  try { S.screen = (await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15 } } })).getVideoTracks()[0]; S.screen.contentHint = "detail"; } catch { return; }
+  S.screen.onended = stop;
+  await S.screenT.sender.replaceTrack(S.screen); await tune(S.screenT.sender, 2000000, "maintain-resolution"); send({ type: "set_sharing", on: true }); render();
+}
+
+// How much a stream may send, and what gives way when the network is short.
+async function tune(sender, maxBitrate, prefer) {
+  try { const p = sender.getParameters(); if (!p.encodings || !p.encodings.length) p.encodings = [{}]; p.encodings[0].maxBitrate = maxBitrate; p.degradationPreference = prefer; await sender.setParameters(p); } catch {}
+}
+
+// Whose picture goes on which line: shared screens first, then cameras; someone already on a
+// line stays there.
+function placeWatch() {
+  if (!S.pc || S.pc.connectionState !== "connected" || !S.meeting) return;
+  const others = S.meeting.participants.filter((p) => p.id !== S.me);
+  const want = others.filter((p) => p.sharing).map((p) => ({ who: p.id, screen: true })).concat(others.filter((p) => p.video).map((p) => ({ who: p.id, screen: false }))).slice(0, VIDEO);
+  const same = (a, b) => a && b && a.who === b.who && a.screen === b.screen;
+  const placed = new Array(VIDEO).fill(null), rest = [];
+  for (const w of want) { const i = S.watch.findIndex((o) => same(o, w)); if (i >= 0) placed[i] = w; else rest.push(w); }
+  for (const w of rest) { const i = placed.indexOf(null); if (i >= 0) placed[i] = w; }
+  if (!S.watchSent || placed.some((w, i) => !same(w, S.watch[i]) && (w || S.watch[i]))) { S.watch = placed; S.watchSent = true; send({ type: "watch", lines: placed }); }
+}
+const streamOf = (who, screen) => { const i = S.watch.findIndex((w) => w && w.who === who && w.screen === screen); return i >= 0 && S.slots[i] ? S.slots[i].stream : null; };
+
+// ---- what is on the page
+function setVideo(el, stream) { if (el.srcObject !== stream) { el.srcObject = stream; if (stream) el.play().catch(() => {}); } }
+function render() {
+  const m = S.meeting; if (!m) return;
+  placeWatch();
+  $("topic").textContent = m.topic; $("mid").textContent = "ID " + shownId(m.id); $("locked").textContent = m.locked ? "Locked" : "";
+  document.title = m.topic + " · MeetCraft";
+  const sharer = m.participants.find((p) => p.sharing && p.id !== S.me && streamOf(p.id, true));
+  $("share").classList.toggle("hidden", !sharer);
+  if (sharer) { setVideo($("share").querySelector("video"), streamOf(sharer.id, true)); $("share").querySelector("span").textContent = sharer.name + " is sharing"; }
+  const tiles = $("tiles");
+  tiles.classList.toggle("strip", !!sharer);
+  const n = m.participants.length, cols = Math.ceil(Math.sqrt(n));
+  tiles.style.gridTemplateColumns = sharer ? "" : `repeat(${cols}, 1fr)`;
+  const keep = new Set();
+  for (const p of m.participants) {
+    keep.add("t" + p.id);
+    let t = $("t" + p.id);
+    if (!t) { t = document.createElement("div"); t.id = "t" + p.id; t.className = "tile";
+      t.innerHTML = '<div class="avatar"></div><video autoplay playsinline muted class="hidden"></video><div class="raised hidden">✋</div><div class="react"></div><div class="plate"><i class="dot"></i><span></span></div>'; tiles.appendChild(t); }
+    const me = p.id === S.me;
+    const stream = me ? (S.cam ? (t.own && t.own.getVideoTracks()[0] === S.cam ? t.own : (t.own = new MediaStream([S.cam]))) : null) : (p.video ? streamOf(p.id, false) : null);
+    const v = t.querySelector("video"); setVideo(v, stream); v.classList.toggle("hidden", !stream);
+    const a = t.querySelector(".avatar"); a.textContent = initials(p.name); a.style.background = hue(p.name); a.classList.toggle("hidden", !!stream);
+    t.classList.toggle("hand", p.hand); t.querySelector(".raised").classList.toggle("hidden", !p.hand);
+    t.querySelector(".react").textContent = S.reactions[p.id] || "";
+    t.querySelector(".dot").classList.toggle("off", p.muted);
+    t.querySelector(".plate span").textContent = p.name + (me ? " (you)" : "") + (p.role === "host" ? " · Host" : p.role === "co_host" ? " · Co-host" : "");
+  }
+  for (const t of [...tiles.children]) if (!keep.has(t.id)) t.remove();
+  const p = mine(); if (!p) return;
+  const tool = (id, off, lit, label) => { const b = $(id); b.classList.toggle("off", off); b.classList.toggle("lit", lit); b.querySelector("span").textContent = label; };
+  tool("mic", p.muted, false, p.muted ? "Unmute" : "Mute");
+  tool("cam", !p.video, false, p.video ? "Stop video" : "Start video");
+  tool("shr", false, p.sharing, p.sharing ? "Stop share" : "Share");
+  tool("hnd", false, p.hand, p.hand ? "Lower hand" : "Raise hand");
+  tool("cht", false, S.chatOpen, "Chat");
+  const b = $("cht").querySelector(".badge"); b.textContent = S.unread; b.classList.toggle("hidden", !S.unread || S.chatOpen);
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) $("shr").classList.add("hidden");
+}
+
+function addChat(c, old) {
+  const mineMsg = c.from === S.me, d = document.createElement("div");
+  d.className = "msg" + (mineMsg ? " mine" : "");
+  const who = document.createElement("small"); who.textContent = (mineMsg ? "You" : c.from_name) + (c.to ? " (private)" : "");
+  const body = document.createElement("div"); body.textContent = c.text;
+  d.append(who, body); $("msgs").appendChild(d); $("msgs").scrollTop = 1e9;
+  if (!old && !mineMsg) { if (!S.chatOpen) S.unread++; toast(c.from_name + ": " + c.text.slice(0, 120)); render(); }
+}
+
+$("mic").onclick = toggleMic; $("cam").onclick = toggleCam; $("shr").onclick = toggleShare;
+$("hnd").onclick = () => { const p = mine(); if (p) send({ type: "set_hand", raised: !p.hand }); };
+$("cht").onclick = () => { S.chatOpen = !S.chatOpen; S.unread = 0; $("chat").classList.toggle("hidden", !S.chatOpen); render(); };
+$("leave").onclick = () => { send({ type: "leave" }); end("You left the meeting."); };
+$("chat").querySelector("form").onsubmit = (e) => { e.preventDefault(); const i = e.target.querySelector("input"); if (i.value.trim()) send({ type: "chat", text: i.value }); i.value = ""; };
+addEventListener("pagehide", () => send({ type: "leave" }));
+
+// For testing the page without a person at it: say in the chat what arrived.
+async function report() {
+  let frames = 0, energy = 0, sentV = 0, sentA = 0;
+  for (const r of (await S.pc.getStats()).values()) {
+    if (r.type === "inbound-rtp" && r.kind === "video") frames += r.framesDecoded || 0;
+    if (r.type === "inbound-rtp" && r.kind === "audio") energy += r.totalAudioEnergy || 0;
+    if (r.type === "outbound-rtp" && r.kind === "video") sentV += r.framesEncoded || 0;
+    if (r.type === "outbound-rtp" && r.kind === "audio") sentA += r.packetsSent || 0;
+  }
+  send({ type: "chat", text: `report: state=${S.pc.connectionState} framesDecoded=${frames} audioEnergy=${energy.toFixed(4)} framesSent=${sentV} audioPacketsSent=${sentA}` });
+}
+if (q.get("auto")) join();
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+# A user service: copy to ~/.config/systemd/user/, then
+#   systemctl --user enable --now meetcraft-server
+# As it stands it serves this computer only. See "On the internet" in README.md for the rest.
+[Unit]
+Description=MeetCraft server
+
+[Service]
+ExecStart=/usr/bin/meetcraft-server --bind 127.0.0.1:7400
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

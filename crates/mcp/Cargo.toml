@@ -1,0 +1,14 @@
+[package]
+name = "meetcraft-mcp"
+description = "MeetCraft's MCP server: every command, for agents. No I/O of its own."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+meetcraft-engine.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

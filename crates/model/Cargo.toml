@@ -1,0 +1,13 @@
+[package]
+name = "meetcraft-model"
+description = "MeetCraft's data model: a meeting, its people, its chat and its invitations."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[lints]
+workspace = true
