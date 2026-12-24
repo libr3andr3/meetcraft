@@ -2,10 +2,10 @@
 
 1. **No echo cancellation or noise suppression.** With speakers and a microphone in the same
    room, others hear themselves. Headphones until it lands.
-2. **The app's signalling is plain text** (`ws`), and the passcode travels in it: trusted
-   networks only. The app therefore can't join through a public
-   address yet, only browsers can. Browsers use TLS: a real certificate behind a proxy
-   (`--public-url`), else one the server signs for itself, which browsers warn about.
+2. **On the plain port the app's signalling is plain text** (`ws`), and the passcode travels in it:
+   trusted networks only. Through a public address (`--public-url`, a proxy with a real certificate)
+   the app and browsers use TLS. A certificate the server signs for itself is refused by the app, and
+   browsers warn about it.
    Media is UDP only, with no TURN or TCP fallback: a guest on a network that blocks UDP gets in
    but neither hears nor sees.
    Audio and video are encrypted to the server (DTLS-SRTP), **not end to end**: whoever runs

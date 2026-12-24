@@ -4,10 +4,16 @@
 
 use meetcraft_engine::{HostRequest, Session};
 use meetcraft_proto::{ClientMsg, ServerMsg, decode_server, encode};
+use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 use tungstenite::Message;
+use tungstenite::protocol::WebSocketConfig;
+
+/// The biggest message taken from a server (`decode_server` takes no more either).
+const MAX_FROM_SERVER: usize = 16 * 1024 * 1024;
 
 enum Up {
     Open,
@@ -95,26 +101,59 @@ fn open(url: String) -> Link {
     std::thread::Builder::new()
         .name("meetcraft-signalling".into())
         .spawn(move || {
-            let why = run(&url, &from_session, &to_session).err().unwrap_or_default();
+            let why = run(&url, public_roots(), &from_session, &to_session).err().unwrap_or_default();
             let _ = to_session.send(Up::Closed(why));
         })
         .ok();
     Link { tx, rx }
 }
 
-fn run(url: &str, from_session: &Receiver<ClientMsg>, to_session: &Sender<Up>) -> Result<(), String> {
-    let rest = url.strip_prefix("ws://").ok_or("Secure connections (wss) are not built yet; use a plain server on a private network.")?;
+trait Stream: Read + Write {}
+impl<T: Read + Write> Stream for T {}
+
+/// TLS towards `host`, which must show a certificate that one of `roots` vouches for.
+fn secure(host: &str, tcp: TcpStream, roots: rustls::RootCertStore) -> Result<impl Stream + use<>, String> {
+    let name = rustls::pki_types::ServerName::try_from(host.trim_matches(['[', ']']).to_string()).map_err(|e| format!("{host}: {e}"))?;
+    // Marked deprecated only for lacking post-quantum key exchange.
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| e.to_string())?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let conn = rustls::ClientConnection::new(Arc::new(config), name).map_err(|e| format!("{host}: {e}"))?;
+    Ok(rustls::StreamOwned::new(conn, tcp))
+}
+
+fn public_roots() -> rustls::RootCertStore {
+    rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() }
+}
+
+fn run(url: &str, roots: rustls::RootCertStore, from_session: &Receiver<ClientMsg>, to_session: &Sender<Up>) -> Result<(), String> {
+    let (tls, rest) = match (url.strip_prefix("wss://"), url.strip_prefix("ws://")) {
+        (Some(rest), _) => (true, rest),
+        (_, Some(rest)) => (false, rest),
+        _ => return Err("That is not a server address.".into()),
+    };
     let authority = rest.split('/').next().unwrap_or("");
     let with_port = if authority.rsplit(':').next().is_some_and(|p| p.parse::<u16>().is_ok()) && authority.contains(':') {
         authority.to_string()
     } else {
-        format!("{authority}:80")
+        format!("{authority}:{}", if tls { 443 } else { 80 })
     };
     let addr = with_port.to_socket_addrs().map_err(|e| format!("{authority}: {e}"))?.next().ok_or_else(|| format!("{authority}: no address"))?;
     let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(8)).map_err(|e| format!("{authority}: {e}"))?;
     stream.set_nodelay(true).ok();
-    let (mut ws, _) = tungstenite::client(url, stream).map_err(|e| format!("{authority}: {e}"))?;
-    ws.get_ref().set_read_timeout(Some(Duration::from_millis(10))).map_err(|e| e.to_string())?;
+    // A server that says nothing doesn't keep us waiting for ever.
+    stream.set_read_timeout(Some(Duration::from_secs(10))).map_err(|e| e.to_string())?;
+    stream.set_write_timeout(Some(Duration::from_secs(10))).map_err(|e| e.to_string())?;
+    let raw = stream.try_clone().map_err(|e| e.to_string())?;
+    let host = with_port.rsplit_once(':').map_or(authority, |(h, _)| h);
+    let stream: Box<dyn Stream> = if tls { Box::new(secure(host, stream, roots)?) } else { Box::new(stream) };
+    let config = WebSocketConfig::default().max_message_size(Some(MAX_FROM_SERVER)).max_frame_size(Some(MAX_FROM_SERVER));
+    let (mut ws, _) = tungstenite::client::client_with_config(url, stream, Some(config)).map_err(|e| format!("{authority}: {e}"))?;
+    raw.set_read_timeout(Some(Duration::from_millis(10))).map_err(|e| e.to_string())?;
     let _ = to_session.send(Up::Open);
     loop {
         // Out first, then a short wait for what comes in.
@@ -142,5 +181,42 @@ fn run(url: &str, from_session: &Receiver<ClientMsg>, to_session: &Sender<Up>) -
             Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
             Err(e) => return Err(e.to_string()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{NoMedia, Web, WebTls, self_signed, serve_with_web};
+    use std::net::TcpListener;
+
+    fn first_word(port: u16, roots: rustls::RootCertStore) -> Result<Up, String> {
+        let (tx, from_session) = channel::<ClientMsg>();
+        let (to_session, rx) = channel::<Up>();
+        let t = std::thread::spawn(move || run(&format!("wss://localhost:{port}/ws"), roots, &from_session, &to_session));
+        let got = rx.iter().find(|u| matches!(u, Up::Msg(_)));
+        drop(tx);
+        match got {
+            Some(u) => Ok(u),
+            None => Err(t.join().unwrap().unwrap_err()),
+        }
+    }
+
+    #[test]
+    fn tls_is_spoken_and_the_certificate_checked() {
+        let (cert_der, key_der) = self_signed(vec!["localhost".into()]).unwrap();
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let web = Web {
+            base_url: format!("https://localhost:{port}"),
+            page: "",
+            tls: WebTls::Own { bind: format!("127.0.0.1:{port}"), cert_der: cert_der.clone(), key_der },
+        };
+        let server = serve_with_web("127.0.0.1:0", "test", Default::default(), Arc::new(NoMedia), Some(web)).unwrap();
+        let mut known = rustls::RootCertStore::empty();
+        known.add(cert_der.into()).unwrap();
+        assert!(matches!(first_word(port, known), Ok(Up::Msg(ServerMsg::Welcome { .. }))));
+        // One nobody vouches for is refused, never quietly taken.
+        assert!(first_word(port, public_roots()).err().unwrap().contains("certificate"));
+        server.stop();
     }
 }

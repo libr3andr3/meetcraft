@@ -141,3 +141,81 @@ fn people_from_outside_join_and_dont_start_meetings() {
     assert_eq!(server.meetings(), 1);
     server.stop();
 }
+
+fn raw_client(addr: std::net::SocketAddr) -> tungstenite::WebSocket<std::net::TcpStream> {
+    // With little room of its own, so that someone who stops reading is felt at once.
+    let s = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+    s.set_recv_buffer_size(16 * 1024).unwrap();
+    s.connect(&addr.into()).unwrap();
+    let s = std::net::TcpStream::from(s);
+    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    tungstenite::client(format!("ws://{addr}/ws"), s).unwrap().0
+}
+
+fn says(ws: &mut tungstenite::WebSocket<std::net::TcpStream>, msg: serde_json::Value) -> String {
+    ws.send(tungstenite::Message::text(msg.to_string())).unwrap();
+    ws.read().unwrap().into_text().unwrap().to_string()
+}
+
+#[test]
+fn guessing_a_passcode_is_cut_short() {
+    let server = serve("127.0.0.1:0", "test", Limits::default(), Arc::new(NoMedia)).unwrap();
+    let mut host = raw_client(server.addr);
+    host.read().unwrap(); // the welcome
+    says(&mut host, json!({"type": "create", "name": "Ada", "passcode": "abcdef", "meeting": "4825550137"}));
+    let mut thief = raw_client(server.addr);
+    thief.read().unwrap();
+    let guess = |p: &str| json!({"type": "join", "name": "Eve", "meeting": "4825550137", "passcode": p});
+    for i in 0..10 {
+        assert!(says(&mut thief, guess(&format!("wrong{i}"))).contains("wrong_passcode"));
+    }
+    // From here on not even the right one is looked at.
+    assert!(says(&mut thief, guess("abcdef")).contains("too_many"));
+    server.stop();
+}
+
+#[test]
+fn someone_who_never_reads_is_let_go() {
+    let server = serve("127.0.0.1:0", "test", Limits::default(), Arc::new(NoMedia)).unwrap();
+    let mut people: Vec<Person> =
+        vec![Person { s: Session::new(Settings { name: "Ada".into(), server: server.addr.to_string(), ..Settings::default() }), h: Host::new() }];
+    people[0].s.run("meeting.new", &json!({"meeting": "4825550137", "passcode": "abcdef"})).unwrap();
+    until(&mut people, "Ada in", |p| p[0].s.in_meeting());
+    let mut deaf = raw_client(server.addr);
+    deaf.read().unwrap();
+    says(&mut deaf, json!({"type": "join", "name": "Deaf", "meeting": "4825550137", "passcode": "abcdef"}));
+    until(&mut people, "both in", |p| p[0].s.meeting.as_ref().is_some_and(|m| m.participants.len() == 2));
+    // Ada talks a lot; the other never reads again. The server drops them and Ada stays in.
+    let text = "x".repeat(8000);
+    let start = Instant::now();
+    while people[0].s.meeting.as_ref().is_some_and(|m| m.participants.len() == 2) {
+        assert!(start.elapsed() < Duration::from_secs(50), "still held");
+        let _ = people[0].s.run("chat.send", &json!({"text": text}));
+        let p = &mut people[0];
+        p.h.pump(&mut p.s);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(people[0].s.in_meeting());
+    server.stop();
+}
+
+#[test]
+fn a_connection_that_drips_is_not_waited_for() {
+    use std::io::{Read, Write};
+    let server = serve("127.0.0.1:0", "test", Limits::default(), Arc::new(NoMedia)).unwrap();
+    let mut s = std::net::TcpStream::connect(server.addr).unwrap();
+    s.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
+    let start = Instant::now();
+    s.write_all(b"GET / HTTP/1.1\r\n").unwrap();
+    let mut buf = [0u8; 64];
+    loop {
+        assert!(start.elapsed() < Duration::from_secs(14), "still open");
+        let _ = s.write_all(b"X");
+        match s.read(&mut buf) {
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+            _ => break,
+        }
+    }
+    assert!(start.elapsed() > Duration::from_secs(8));
+    server.stop();
+}

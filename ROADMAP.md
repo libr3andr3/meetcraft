@@ -19,7 +19,7 @@ The work is in two tracks that are kept apart.
 7. Windows, macOS, phones.
 
 ## The service (later)
-1. **TLS for the app's own signalling** (`wss`), and accounts, so that a meeting has an owner
+1. **Accounts**, so that a meeting has an owner
    and can be started from anywhere. (The browser door with a real certificate, behind a proxy,
    is built: `--public-url`.)
 2. **One shared server many people use** ("everything works by default"): the public
