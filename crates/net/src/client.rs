@@ -142,8 +142,19 @@ fn run(url: &str, roots: rustls::RootCertStore, from_session: &Receiver<ClientMs
     } else {
         format!("{authority}:{}", if tls { 443 } else { 80 })
     };
-    let addr = with_port.to_socket_addrs().map_err(|e| format!("{authority}: {e}"))?.next().ok_or_else(|| format!("{authority}: no address"))?;
-    let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(8)).map_err(|e| format!("{authority}: {e}"))?;
+    // A name may have several addresses, not all of them reachable from here (IPv6, often).
+    let mut why = "no address".to_string();
+    let mut reached = None;
+    for addr in with_port.to_socket_addrs().map_err(|e| format!("{authority}: {e}"))?.take(8) {
+        match TcpStream::connect_timeout(&addr, Duration::from_secs(8)) {
+            Ok(s) => {
+                reached = Some(s);
+                break;
+            }
+            Err(e) => why = e.to_string(),
+        }
+    }
+    let stream = reached.ok_or_else(|| format!("{authority}: {why}"))?;
     stream.set_nodelay(true).ok();
     // A server that says nothing doesn't keep us waiting for ever.
     stream.set_read_timeout(Some(Duration::from_secs(10))).map_err(|e| e.to_string())?;
