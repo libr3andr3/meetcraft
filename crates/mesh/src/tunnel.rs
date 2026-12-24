@@ -561,11 +561,14 @@ fn calling_side(record: NameRecord, line: Line, media_port: u16) -> Result<Call>
     let udp = loop {
         match UdpSocket::bind(media) {
             Ok(u) => break u,
-            Err(_) if tries < 30 => {
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && tries < 30 => {
                 tries += 1;
                 std::thread::sleep(Duration::from_millis(100));
             }
-            Err(e) => return Err(format!("{media}: {e} (is a call to them going on already?)")),
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+                return Err(format!("{media}: {e} (is a call to them going on already?)"));
+            }
+            Err(e) => return Err(format!("{media}: {e}")),
         }
     };
     let door = TcpListener::bind(SocketAddr::new(ip, 7400)).or_else(|_| TcpListener::bind(SocketAddr::new(ip, 0))).map_err(|e| e.to_string())?;

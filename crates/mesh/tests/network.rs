@@ -90,7 +90,8 @@ fn echo() -> Doors {
             });
         }
     });
-    Doors { signalling, media: "127.0.0.1:9".parse().unwrap() }
+    // The caller listens on this port too, so not one that only an administrator may open.
+    Doors { signalling, media: "127.0.0.1:20009".parse().unwrap() }
 }
 
 #[test]
