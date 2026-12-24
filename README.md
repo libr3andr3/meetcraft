@@ -87,6 +87,20 @@ through it **join** meetings and can't start them, from a browser or from the ap
 same `https://` link and checks the certificate); starting one takes reaching port 7400 directly,
 so keep that port on a private network.
 
+## Through neighbours
+
+A meeting can also be reached by a person's name (`ana.yaya.tech`) through computers of neighbours,
+none of which knows who talks to whom, with no DNS and no open port at home:
+
+```sh
+meetcraft-node host ana --anyone
+meetcraft-node join 'yaya://ana.yaya.tech/j/…?pwd=…'
+```
+
+It is young, has not been reviewed by anyone outside, and needs a directory and at least three
+neighbours, none of which are run by anyone yet. What it protects against and what it doesn't:
+[docs/neighbour-network.md](docs/neighbour-network.md).
+
 ## Principles
 
 - **Clean room.** Built from public specifications (WebRTC, RFC 6716 Opus, RFC 5545 iCalendar)

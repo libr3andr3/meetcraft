@@ -6,7 +6,7 @@
 mod invite;
 mod meeting;
 
-pub use invite::{JoinLink, ScheduledMeeting, civil, ics_escape, invite_text, parse_join_link};
+pub use invite::{JoinLink, NEIGHBOUR_SCHEME, ScheduledMeeting, civil, ics_escape, invite_text, parse_join_link};
 pub use meeting::{ChatMessage, Meeting, Participant, ParticipantId, Role, WaitingPerson, format_meeting_id, normalize_meeting_id};
 
 /// Longest name a person may carry into a meeting, in characters.

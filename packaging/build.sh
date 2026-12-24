@@ -52,7 +52,7 @@ ARCH=x86_64 "$APPIMAGETOOL" --appimage-extract-and-run --no-appstream --runtime-
 # --- .deb: the app, the command line and the server
 D=$W/stage/deb
 mkdir -p "$D/DEBIAN" "$D/usr/bin" "$D/usr/share/applications" "$D/usr/share/doc/meetcraft/examples"
-install -m755 "$BIN"/{meetcraft,meetcraft-cli,meetcraft-server} "$D/usr/bin/"
+install -m755 "$BIN"/{meetcraft,meetcraft-cli,meetcraft-server,meetcraft-node} "$D/usr/bin/"
 install -m644 "apps/meetcraft/desktop/$ID.desktop" "$D/usr/share/applications/"
 install -m644 README.md "$W/THIRD-PARTY-LICENCES.txt" "$D/usr/share/doc/meetcraft/"
 cat LICENSE-MIT - LICENSE-APACHE > "$D/usr/share/doc/meetcraft/copyright" <<< $'\nor, at your option:\n'
@@ -78,7 +78,7 @@ dpkg-deb --root-owner-group --build "$D" "$OUT/meetcraft-$V-linux-x86_64.deb" >/
 # --- .tar.gz: the programs alone
 T=$W/stage/meetcraft-$V-linux-x86_64
 mkdir -p "$T"
-install -m755 "$BIN"/{meetcraft,meetcraft-cli,meetcraft-server} "$T/"
+install -m755 "$BIN"/{meetcraft,meetcraft-cli,meetcraft-server,meetcraft-node} "$T/"
 install -m644 README.md LICENSE-MIT LICENSE-APACHE "$W/THIRD-PARTY-LICENCES.txt" packaging/meetcraft-server.service "apps/meetcraft/desktop/$ID.desktop" "apps/meetcraft/desktop/$ID.svg" "$T/"
 tar --owner=0 --group=0 --numeric-owner -C "$W/stage" -czf "$OUT/meetcraft-$V-linux-x86_64.tar.gz" "meetcraft-$V-linux-x86_64"
 

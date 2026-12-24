@@ -6,6 +6,9 @@
 use crate::meeting::{format_meeting_id, normalize_meeting_id};
 use serde::{Deserialize, Serialize};
 
+/// Links to someone's meeting through the neighbour network: `yaya://ana.yaya.tech/j/<id>?pwd=…`.
+pub const NEIGHBOUR_SCHEME: &str = "yaya://";
+
 /// Where a meeting is and how to get in: `meetcraft://host:port/j/1234567890?pwd=abc123`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JoinLink {
@@ -71,7 +74,9 @@ pub fn invite_text(host_name: &str, topic: &str, link: &JoinLink, web: Option<&s
     // use to whoever is invited.
     let host = |a: &str| a.rsplit_once(':').filter(|(_, p)| p.parse::<u16>().is_ok()).map_or(a, |(h, _)| h).to_ascii_lowercase();
     let elsewhere = web.is_some_and(|w| host(w.trim_start_matches("https://").trim_end_matches('/')) != host(&link.server));
-    if let Some(web) = web.filter(|_| elsewhere) {
+    if let Some(web) = web.filter(|w| w.starts_with(NEIGHBOUR_SCHEME)) {
+        s.push_str(&format!("Join through the neighbour network, with MeetCraft:\nmeetcraft-node join '{}'\n\n", link.web_url(web)));
+    } else if let Some(web) = web.filter(|_| elsewhere) {
         s.push_str(&format!("Join from your browser (nothing to install):\n{}\n\n", link.web_url(web)));
     } else if let Some(web) = web {
         s.push_str(&format!("Join from your browser (nothing to install):\n{}\n\nWith the MeetCraft app:\n{}\n\n", link.web_url(web), link.to_url()));

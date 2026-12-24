@@ -7,10 +7,12 @@ members = [
     "crates/net",
     "crates/media",
     "crates/mcp",
+    "crates/mesh",
     "crates/ui-egui",
     "apps/meetcraft",
     "apps/meetcraft-cli",
     "apps/meetcraft-server",
+    "apps/meetcraft-node",
 ]
 
 [workspace.package]
@@ -26,6 +28,7 @@ meetcraft-proto = { path = "crates/proto" }
 meetcraft-engine = { path = "crates/engine" }
 meetcraft-net = { path = "crates/net" }
 meetcraft-media = { path = "crates/media", default-features = false }
+meetcraft-mesh = { path = "crates/mesh" }
 meetcraft-mcp = { path = "crates/mcp" }
 meetcraft-ui-egui = { path = "crates/ui-egui" }
 

@@ -173,6 +173,15 @@ impl ServerHandle {
     pub fn stop(&self) {
         self.shared.stop.store(true, Ordering::SeqCst);
     }
+    /// Open a door of its own on `bind` for people who come through the neighbour network. They
+    /// join meetings and don't start them; invitations lead to `base_url` (`yaya://ana.yaya.tech`).
+    pub fn open_to_neighbours(&self, bind: &str, base_url: &str) -> Result<SocketAddr, String> {
+        let listener = TcpListener::bind(bind).map_err(|e| format!("{bind} (neighbours): {e}"))?;
+        let addr = listener.local_addr().map_err(|e| e.to_string())?;
+        lock(&self.shared.hub).set_web(Some(base_url.to_string()));
+        listen(self.shared.clone(), listener, Some(Door { base_url: base_url.to_string(), page: "", tls: None, proxied: false, outside: true }))?;
+        Ok(addr)
+    }
     pub fn meetings(&self) -> usize {
         lock(&self.shared.hub).meeting_count()
     }
@@ -226,6 +235,9 @@ struct Door {
     tls: Option<Arc<rustls::ServerConfig>>,
     /// A proxy in front speaks for people from outside.
     proxied: bool,
+    /// Whoever comes in here is from outside, whatever they say: the door of the neighbour
+    /// network. No pages are given out at it.
+    outside: bool,
 }
 
 fn listen(shared: Arc<Shared>, listener: TcpListener, door: Option<Door>) -> Result<(), String> {
@@ -274,11 +286,12 @@ pub fn serve_with_web(bind: &str, name: &str, limits: Limits, media: Arc<dyn Med
         next: AtomicU64::new(1),
     });
     // The plain door (the app) sends a browser that knocks there on to the secure one.
-    let plain_door = web.as_ref().map(|w| Door { base_url: w.base_url.clone(), page: w.page, tls: None, proxied: matches!(w.tls, WebTls::Proxy) });
+    let plain_door =
+        web.as_ref().map(|w| Door { base_url: w.base_url.clone(), page: w.page, tls: None, proxied: matches!(w.tls, WebTls::Proxy), outside: false });
     if let Some(w) = &web
         && let WebTls::Own { bind, cert_der, key_der } = &w.tls
     {
-        let door = Door { base_url: w.base_url.clone(), page: w.page, tls: Some(tls_config(cert_der, key_der)?), proxied: false };
+        let door = Door { base_url: w.base_url.clone(), page: w.page, tls: Some(tls_config(cert_der, key_der)?), proxied: false, outside: false };
         let web_listener = TcpListener::bind(bind).map_err(|e| format!("{bind} (web): {e}"))?;
         listen(shared.clone(), web_listener, Some(door))?;
     }
@@ -367,7 +380,8 @@ fn connection(shared: Arc<Shared>, tcp: TcpStream, peer: SocketAddr, door: Optio
     };
     // From outside, through the proxy: its TLS counts as ours.
     let proxied = door.as_ref().is_some_and(|d| d.proxied);
-    let outside = header("x-forwarded-for").filter(|_| proxied);
+    let neighbours = door.as_ref().is_some_and(|d| d.outside);
+    let outside = if neighbours { Some(String::new()) } else { header("x-forwarded-for").filter(|_| proxied) };
     let secure = outside.is_some() || door.as_ref().is_some_and(|d| d.tls.is_some());
     // Where someone who came straight here reached this computer: their media comes there too.
     let direct = if proxied && outside.is_none() { raw.local_addr().ok().map(|a| a.ip().to_canonical()) } else { None };
@@ -375,7 +389,7 @@ fn connection(shared: Arc<Shared>, tcp: TcpStream, peer: SocketAddr, door: Optio
     if !upgrade {
         // A browser asking for a page.
         match (&door, method) {
-            (Some(d), "GET") if secure && (target == "/" || target.starts_with("/?") || join_path(target).is_some()) => respond(
+            (Some(d), "GET") if secure && !neighbours && (target == "/" || target.starts_with("/?") || join_path(target).is_some()) => respond(
                 &mut *stream,
                 "200 OK",
                 "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' wss:; media-src 'self' blob:; img-src data:; frame-ancestors 'none'\r\n",

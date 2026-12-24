@@ -5,7 +5,8 @@
 use crate::session::{HostRequest, NoticeKind, Session, Stage};
 use crate::when::parse_when;
 use meetcraft_model::{
-    JoinLink, ParticipantId, Role, ScheduledMeeting, clean_name, format_meeting_id, invite_text, normalize_meeting_id, parse_join_link,
+    JoinLink, NEIGHBOUR_SCHEME, ParticipantId, Role, ScheduledMeeting, clean_name, format_meeting_id, invite_text, normalize_meeting_id,
+    parse_join_link,
 };
 use meetcraft_proto::{ClientMsg, ControlAction};
 use serde_json::{Value, json};
@@ -130,6 +131,9 @@ fn meeting_new(s: &mut Session, p: &Value) -> Result<Value, CmdError> {
 fn meeting_join(s: &mut Session, p: &Value) -> Result<Value, CmdError> {
     let name = my_name(s, p)?;
     let link = match text(p, "link") {
+        Some(l) if l.trim().starts_with(NEIGHBOUR_SCHEME) => {
+            return Err(bad("That link goes through the neighbour network: open it with `meetcraft-node join`."));
+        }
         Some(l) => parse_join_link(l).ok_or_else(|| bad("That is not a MeetCraft link."))?,
         None => {
             let meeting =

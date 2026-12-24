@@ -18,7 +18,10 @@
   the sharer each time, visible while it lasts, and ends with the sharing. The sharer's side
   checks who a step comes from; never trust the controller or the server for that.
 - **The client connects, the server hosts.** Keep them apart: nothing in `meetcraft` starts or
-  embeds a server.
+  embeds a server. (`meetcraft-node host` starts both, as separate programs.)
+- **The neighbour network makes up no cryptography**: handshakes are Noise (`snow`), signatures
+  Ed25519. A relay writes down nothing about who comes and goes, connects only to relays on the
+  list, and a call never takes fewer hops than promised: it fails. No name is ever asked of the DNS.
 - **No handwritten JavaScript, with one exception:** `apps/meetcraft-server/web/guest.html`, the
   page a browser joins on. Keep it one file, no libraries, nothing fetched from elsewhere; text
   from the meeting goes into the page with `textContent`, never as HTML. Test it with headless
@@ -37,9 +40,10 @@
 | L4 | `engine` | the client `Session`, the **command registry**; no I/O (`HostRequest`) |
 | host | `net` | sockets: a client's signalling link, the server's listener |
 | host | `media` | Opus and VP8, devices, cameras, screens, the client's WebRTC media thread, the server's forwarding unit (`Sfu`) |
+| host | `mesh` | the neighbour network: names, relays, circuits, calls (`docs/neighbour-network.md`) |
 | L5 | `mcp` | MCP server over the commands |
 | L6 | `ui-egui` | the window (swappable; nothing below depends on egui) |
-| apps | `meetcraft`, `meetcraft-cli`, `meetcraft-server` | binaries |
+| apps | `meetcraft`, `meetcraft-cli`, `meetcraft-server`, `meetcraft-node` | binaries |
 
 - **Everything is a command:** user-visible behaviour is a `CommandSpec` in
   `crates/engine/src/cmd.rs` plus tests. A dialog only collects input, then runs a command.

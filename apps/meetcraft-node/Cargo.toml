@@ -1,0 +1,15 @@
+[package]
+name = "meetcraft-node"
+description = "MeetCraft's neighbour network: a name of one's own, calls through neighbours, and being one."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+meetcraft-mesh.workspace = true
+meetcraft-model.workspace = true
+log.workspace = true
+
+[lints]
+workspace = true

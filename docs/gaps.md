@@ -1,5 +1,7 @@
 # Gaps, most serious first
 
+The neighbour network has its own list, in `neighbour-network.md`.
+
 1. **No echo cancellation or noise suppression.** With speakers and a microphone in the same
    room, others hear themselves. Headphones until it lands.
 2. **On the plain port the app's signalling is plain text** (`ws`), and the passcode travels in it:
