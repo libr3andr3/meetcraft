@@ -25,7 +25,7 @@ meetcraft-model = { path = "crates/model" }
 meetcraft-proto = { path = "crates/proto" }
 meetcraft-engine = { path = "crates/engine" }
 meetcraft-net = { path = "crates/net" }
-meetcraft-media = { path = "crates/media" }
+meetcraft-media = { path = "crates/media", default-features = false }
 meetcraft-mcp = { path = "crates/mcp" }
 meetcraft-ui-egui = { path = "crates/ui-egui" }
 

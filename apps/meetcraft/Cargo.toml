@@ -11,7 +11,7 @@ meetcraft-model.workspace = true
 meetcraft-engine.workspace = true
 meetcraft-proto.workspace = true
 meetcraft-net.workspace = true
-meetcraft-media.workspace = true
+meetcraft-media = { workspace = true, features = ["devices"] }
 meetcraft-ui-egui.workspace = true
 eframe = { workspace = true, features = ["default_fonts", "glow", "wayland", "x11", "clipboard"] }
 egui.workspace = true
