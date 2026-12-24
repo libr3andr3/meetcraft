@@ -29,6 +29,7 @@ fn main() {
     let (mut media_port, mut public_ip, mut no_media) = (7401u16, None::<std::net::IpAddr>, false);
     let mut web_port = 7443u16;
     let mut public_url = None::<String>;
+    let (mut neighbour_name, mut neighbour_port) = (None::<String>, 7402u16);
     let mut i = 0;
     while i < args.len() {
         let value = args.get(i + 1).cloned();
@@ -47,6 +48,8 @@ fn main() {
                 }
                 public_url = Some(v);
             }
+            ("--neighbour-name", Some(v)) if v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-')) => neighbour_name = Some(v),
+            ("--neighbour-port", Some(v)) => neighbour_port = v.parse().unwrap_or(neighbour_port),
             ("--media-port", Some(v)) => media_port = v.parse().unwrap_or(media_port),
             ("--public-ip", Some(v)) => match v.parse() {
                 Ok(ip) => public_ip = Some(ip),
@@ -62,7 +65,7 @@ fn main() {
             }
             ("-h" | "--help", _) => {
                 println!(
-                    "meetcraft-server — meetings for whoever can reach it\n\nUSAGE:\n  meetcraft-server [--bind ADDR:PORT] [--media-port PORT] [--web-port PORT] [--public-ip IP] [--public-url URL] [--no-media]\n                   [--name NAME] [--max-meetings N] [--max-participants N]\n\nBy default it listens on 127.0.0.1:7400 (signalling, TCP) and on UDP 7401 of the same address\n(audio, encrypted end to server by WebRTC). --public-ip is the address clients reach the media\nport at, when it is not the one bound. Browsers join on https port 7443 (--web-port, 0 to turn\nit off) with a certificate the server signs for itself: they warn about it once. \n\nOn the internet: --public-url https://meet.example.org --public-ip IP, with a TLS proxy for that\nname passing on to the signalling port (it must set X-Forwarded-For) and UDP --media-port of that\nIP relayed here. People from outside join meetings and can't start them; whoever comes straight\nto the signalling port can do both, unencrypted: keep that port on a private network."
+                    "meetcraft-server — meetings for whoever can reach it\n\nUSAGE:\n  meetcraft-server [--bind ADDR:PORT] [--media-port PORT] [--web-port PORT] [--public-ip IP] [--public-url URL] [--no-media]\n                   [--name NAME] [--max-meetings N] [--max-participants N]\n\nBy default it listens on 127.0.0.1:7400 (signalling, TCP) and on UDP 7401 of the same address\n(audio, encrypted end to server by WebRTC). --public-ip is the address clients reach the media\nport at, when it is not the one bound. Browsers join on https port 7443 (--web-port, 0 to turn\nit off) with a certificate the server signs for itself: they warn about it once. \n\nOn the internet: --public-url https://meet.example.org --public-ip IP, with a TLS proxy for that\nname passing on to the signalling port (it must set X-Forwarded-For) and UDP --media-port of that\nIP relayed here. People from outside join meetings and can't start them; whoever comes straight\nto the signalling port can do both, unencrypted: keep that port on a private network.\n\n--neighbour-name NAME opens a door (--neighbour-port, 7402) for calls through the neighbour network,\nwhose people join meetings and can't start them. `meetcraft-node host` sets this up by itself."
                 );
                 return;
             }
@@ -134,6 +137,16 @@ fn main() {
     match serve_with_web(&bind, &name, limits, media, web) {
         Ok(handle) => {
             println!("MeetCraft server “{name}” on {}", handle.addr);
+            if let Some(n) = neighbour_name {
+                let door = std::net::SocketAddr::new(handle.addr.ip(), neighbour_port);
+                match handle.open_to_neighbours(&door.to_string(), &format!("yaya://{n}")) {
+                    Ok(a) => println!("Neighbours come in at {a}"),
+                    Err(e) => {
+                        eprintln!("meetcraft-server: {e}");
+                        std::process::exit(1);
+                    }
+                }
+            }
             loop {
                 std::thread::park();
             }

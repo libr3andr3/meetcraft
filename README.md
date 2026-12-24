@@ -13,7 +13,7 @@ server over the same commands. Self-hosted: the server is one small program you 
 
 **Status: an early working slice (0.1.0), not a product yet.** See [ROADMAP.md](ROADMAP.md) and
 [docs/gaps.md](docs/gaps.md) for what is missing; the big ones are echo cancellation,
-encrypted signalling for the app itself and end-to-end encryption.
+a fallback for networks that block UDP and end-to-end encryption.
 
 The client and the server are two programs. The client (`meetcraft`) only ever *connects* to a
 server, whose address is in Settings; hosting one (`meetcraft-server`) is a separate matter.
@@ -71,7 +71,8 @@ For people on other computers, bind the server to an address they reach
 (`--bind 192.168.1.20:7400`). For people anywhere, see "On the internet" below. On a private
 network, invitations carry a browser link; the certificate is one the
 server signs for itself, so a browser warns once ("not private": Advanced, Proceed). The app's own
-signalling (`ws`) is not encrypted yet, so keep the app to networks you trust.
+signalling to a server's plain port (`meetcraft://`) is not encrypted, so keep that to networks you trust;
+through a public address (below) it is.
 
 ## On the internet
 
@@ -82,8 +83,23 @@ meetcraft-server --bind 0.0.0.0:7400 --public-url https://meet.example.org --pub
 A TLS proxy (Caddy, say) holds the name and its certificate and passes requests on to port 7400,
 setting `X-Forwarded-For` itself; UDP 7401 of the public address is relayed to this computer.
 Every invitation, copied link and calendar file then carries the public address. People who come
-through it **join** meetings and can't start them; starting one takes reaching port 7400 directly,
+through it **join** meetings and can't start them, from a browser or from the app (which takes the
+same `https://` link and checks the certificate); starting one takes reaching port 7400 directly,
 so keep that port on a private network.
+
+## Through neighbours
+
+A meeting can also be reached by a person's name (`ana.yaya.tech`) through computers of neighbours,
+none of which knows who talks to whom, with no DNS and no open port at home:
+
+```sh
+meetcraft-node host ana --anyone
+meetcraft-node join 'yaya://ana.yaya.tech/j/…?pwd=…'
+```
+
+It is young, has not been reviewed by anyone outside, and needs a directory and at least three
+neighbours, none of which are run by anyone yet. What it protects against and what it doesn't:
+[docs/neighbour-network.md](docs/neighbour-network.md).
 
 ## Principles
 

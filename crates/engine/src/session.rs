@@ -37,6 +37,12 @@ pub struct Settings {
 
 /// A web address a server gives for its meetings, when it is one.
 pub(crate) fn web_address(w: &str) -> Option<String> {
+    // A name in the neighbour network, and nothing that could mean more: it ends up in a command
+    // people paste.
+    if let Some(name) = w.strip_prefix(meetcraft_model::NEIGHBOUR_SCHEME) {
+        let fine = !name.is_empty() && name.len() < 100 && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'));
+        return fine.then(|| w.to_string());
+    }
     (w.starts_with("https://") && w.len() < 300 && !w.chars().any(|c| c.is_whitespace() || c.is_control())).then(|| w.to_string())
 }
 

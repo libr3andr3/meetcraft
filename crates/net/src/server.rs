@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tungstenite::Message;
@@ -35,9 +35,125 @@ impl MediaHook for NoMedia {
     fn gone(&self, _: ConnId) {}
 }
 
+/// Connections at once, and at once from one address. Loopback is exempt from the second: a proxy
+/// or a neighbour node on this computer speaks for many people.
+const MAX_CONNECTIONS: usize = 4096;
+const MAX_PER_ADDRESS: usize = 64;
+/// How long someone has to say what they want, TLS included.
+const HANDSHAKE: Duration = Duration::from_secs(10);
+/// Messages waiting for someone who doesn't read them; past this they are cut off.
+const MAX_QUEUED: usize = 1024;
+/// Wrong passcodes on one connection, and from one address within `WRONG_WINDOW`.
+const MAX_WRONG: u32 = 10;
+const MAX_WRONG_PER_ADDRESS: u32 = 40;
+const WRONG_WINDOW: Duration = Duration::from_secs(600);
+
+/// Who is connected from where, and who has been guessing passcodes.
+#[derive(Default)]
+struct Gate {
+    total: usize,
+    from: HashMap<IpAddr, usize>,
+    wrong: HashMap<IpAddr, (u32, Instant)>,
+}
+
+/// A place taken at the gate, given back when dropped.
+struct Pass {
+    shared: Arc<Shared>,
+    /// Counted against this address (`None`: against the total alone).
+    ip: Option<IpAddr>,
+    counts_total: bool,
+}
+
+impl Pass {
+    fn take(shared: &Arc<Shared>, ip: IpAddr, counts_total: bool) -> Option<Pass> {
+        let ip = Some(ip.to_canonical()).filter(|ip| !ip.is_loopback());
+        let mut gate = lock(&shared.gate);
+        if counts_total && gate.total >= MAX_CONNECTIONS {
+            return None;
+        }
+        if let Some(ip) = ip {
+            let n = gate.from.entry(ip).or_insert(0);
+            if *n >= MAX_PER_ADDRESS {
+                return None;
+            }
+            *n += 1;
+        }
+        if counts_total {
+            gate.total += 1;
+        }
+        Some(Pass { shared: shared.clone(), ip, counts_total })
+    }
+}
+
+impl Drop for Pass {
+    fn drop(&mut self) {
+        let mut gate = lock(&self.shared.gate);
+        if self.counts_total {
+            gate.total = gate.total.saturating_sub(1);
+        }
+        if let Some(ip) = self.ip
+            && let Some(n) = gate.from.get_mut(&ip)
+        {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                gate.from.remove(&ip);
+            }
+        }
+    }
+}
+
+impl Gate {
+    fn may_try(&self, ip: IpAddr) -> bool {
+        self.wrong.get(&ip).is_none_or(|(n, since)| *n < MAX_WRONG_PER_ADDRESS || since.elapsed() > WRONG_WINDOW)
+    }
+    fn guessed_wrong(&mut self, ip: IpAddr) {
+        if ip.is_loopback() {
+            return;
+        }
+        if self.wrong.len() >= 10_000 {
+            self.wrong.retain(|_, (_, since)| since.elapsed() <= WRONG_WINDOW);
+        }
+        let e = self.wrong.entry(ip).or_insert((0, Instant::now()));
+        if e.1.elapsed() > WRONG_WINDOW {
+            *e = (0, Instant::now());
+        }
+        e.0 = e.0.saturating_add(1);
+    }
+}
+
+/// A socket that gives up at a moment, however slowly the bytes drip in, until `armed` is off.
+struct Timed {
+    tcp: TcpStream,
+    until: Instant,
+    armed: Arc<AtomicBool>,
+}
+
+impl Read for Timed {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.armed.load(Ordering::Relaxed) {
+            let left = self.until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(std::io::ErrorKind::TimedOut.into());
+            }
+            self.tcp.set_read_timeout(Some(left))?;
+        }
+        self.tcp.read(buf)
+    }
+}
+
+impl Write for Timed {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.tcp.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.tcp.flush()
+    }
+}
+
 struct Shared {
     hub: Mutex<Hub>,
-    conns: Mutex<HashMap<ConnId, Sender<ServerMsg>>>,
+    conns: Mutex<HashMap<ConnId, SyncSender<ServerMsg>>>,
+    gate: Mutex<Gate>,
     media: Arc<dyn MediaHook>,
     stop: AtomicBool,
     next: AtomicU64,
@@ -56,6 +172,15 @@ pub struct ServerHandle {
 impl ServerHandle {
     pub fn stop(&self) {
         self.shared.stop.store(true, Ordering::SeqCst);
+    }
+    /// Open a door of its own on `bind` for people who come through the neighbour network. They
+    /// join meetings and don't start them; invitations lead to `base_url` (`yaya://ana.yaya.tech`).
+    pub fn open_to_neighbours(&self, bind: &str, base_url: &str) -> Result<SocketAddr, String> {
+        let listener = TcpListener::bind(bind).map_err(|e| format!("{bind} (neighbours): {e}"))?;
+        let addr = listener.local_addr().map_err(|e| e.to_string())?;
+        lock(&self.shared.hub).set_web(Some(base_url.to_string()));
+        listen(self.shared.clone(), listener, Some(Door { base_url: base_url.to_string(), page: "", tls: None, proxied: false, outside: true }))?;
+        Ok(addr)
     }
     pub fn meetings(&self) -> usize {
         lock(&self.shared.hub).meeting_count()
@@ -110,6 +235,9 @@ struct Door {
     tls: Option<Arc<rustls::ServerConfig>>,
     /// A proxy in front speaks for people from outside.
     proxied: bool,
+    /// Whoever comes in here is from outside, whatever they say: the door of the neighbour
+    /// network. No pages are given out at it.
+    outside: bool,
 }
 
 fn listen(shared: Arc<Shared>, listener: TcpListener, door: Option<Door>) -> Result<(), String> {
@@ -120,11 +248,13 @@ fn listen(shared: Arc<Shared>, listener: TcpListener, door: Option<Door>) -> Res
             while !shared.stop.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((stream, peer)) => {
-                        if lock(&shared.conns).len() >= 4096 {
-                            continue; // dropped: too many connections
-                        }
+                        // Counted from here on, so that silent connections can't pile up either.
+                        let Some(pass) = Pass::take(&shared, peer.ip(), true) else { continue };
                         let (s2, d2) = (shared.clone(), door.clone());
-                        let _ = std::thread::Builder::new().name("meetcraft-conn".into()).spawn(move || connection(s2, stream, peer, d2));
+                        let _ = std::thread::Builder::new().name("meetcraft-conn".into()).spawn(move || {
+                            connection(s2, stream, peer, d2);
+                            drop(pass);
+                        });
                     }
                     Err(_) => std::thread::sleep(Duration::from_millis(15)),
                 }
@@ -147,14 +277,21 @@ pub fn serve_with_web(bind: &str, name: &str, limits: Limits, media: Arc<dyn Med
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
     let mut hub = Hub::new(name, limits);
     hub.set_web(web.as_ref().map(|w| w.base_url.clone()));
-    let shared =
-        Arc::new(Shared { hub: Mutex::new(hub), conns: Mutex::new(HashMap::new()), media, stop: AtomicBool::new(false), next: AtomicU64::new(1) });
+    let shared = Arc::new(Shared {
+        hub: Mutex::new(hub),
+        conns: Mutex::new(HashMap::new()),
+        gate: Mutex::default(),
+        media,
+        stop: AtomicBool::new(false),
+        next: AtomicU64::new(1),
+    });
     // The plain door (the app) sends a browser that knocks there on to the secure one.
-    let plain_door = web.as_ref().map(|w| Door { base_url: w.base_url.clone(), page: w.page, tls: None, proxied: matches!(w.tls, WebTls::Proxy) });
+    let plain_door =
+        web.as_ref().map(|w| Door { base_url: w.base_url.clone(), page: w.page, tls: None, proxied: matches!(w.tls, WebTls::Proxy), outside: false });
     if let Some(w) = &web
         && let WebTls::Own { bind, cert_der, key_der } = &w.tls
     {
-        let door = Door { base_url: w.base_url.clone(), page: w.page, tls: Some(tls_config(cert_der, key_der)?), proxied: false };
+        let door = Door { base_url: w.base_url.clone(), page: w.page, tls: Some(tls_config(cert_der, key_der)?), proxied: false, outside: false };
         let web_listener = TcpListener::bind(bind).map_err(|e| format!("{bind} (web): {e}"))?;
         listen(shared.clone(), web_listener, Some(door))?;
     }
@@ -163,14 +300,16 @@ pub fn serve_with_web(bind: &str, name: &str, limits: Limits, media: Arc<dyn Med
 }
 
 fn deliver(shared: &Shared, out: Vec<Out>) {
-    let conns = lock(&shared.conns);
+    let mut conns = lock(&shared.conns);
     for (to, msg) in out {
         // Whoever is told they are out is out for the media too.
         if matches!(msg, ServerMsg::Removed | ServerMsg::Ended | ServerMsg::Denied) {
             shared.media.gone(to);
         }
-        if let Some(tx) = conns.get(&to) {
-            let _ = tx.send(msg);
+        // Someone who doesn't read what they are sent is let go rather than kept in memory: with
+        // the sender gone, their thread closes the connection.
+        if conns.get(&to).is_some_and(|tx| tx.try_send(msg).is_err()) {
+            conns.remove(&to);
         }
     }
 }
@@ -203,9 +342,10 @@ fn connection(shared: Arc<Shared>, tcp: TcpStream, peer: SocketAddr, door: Optio
     tcp.set_nonblocking(false).ok();
     tcp.set_nodelay(true).ok();
     // A slow or silent peer doesn't hold the handshake open for ever.
-    tcp.set_read_timeout(Some(Duration::from_secs(10))).ok();
     tcp.set_write_timeout(Some(Duration::from_secs(10))).ok();
     let Ok(raw) = tcp.try_clone() else { return };
+    let armed = Arc::new(AtomicBool::new(true));
+    let tcp = Timed { tcp, until: Instant::now() + HANDSHAKE, armed: armed.clone() };
     let mut stream: Box<dyn Stream> = match door.as_ref().and_then(|d| d.tls.clone()) {
         Some(config) => match rustls::ServerConnection::new(config) {
             Ok(conn) => Box::new(rustls::StreamOwned::new(conn, tcp)),
@@ -240,7 +380,8 @@ fn connection(shared: Arc<Shared>, tcp: TcpStream, peer: SocketAddr, door: Optio
     };
     // From outside, through the proxy: its TLS counts as ours.
     let proxied = door.as_ref().is_some_and(|d| d.proxied);
-    let outside = header("x-forwarded-for").filter(|_| proxied);
+    let neighbours = door.as_ref().is_some_and(|d| d.outside);
+    let outside = if neighbours { Some(String::new()) } else { header("x-forwarded-for").filter(|_| proxied) };
     let secure = outside.is_some() || door.as_ref().is_some_and(|d| d.tls.is_some());
     // Where someone who came straight here reached this computer: their media comes there too.
     let direct = if proxied && outside.is_none() { raw.local_addr().ok().map(|a| a.ip().to_canonical()) } else { None };
@@ -248,7 +389,7 @@ fn connection(shared: Arc<Shared>, tcp: TcpStream, peer: SocketAddr, door: Optio
     if !upgrade {
         // A browser asking for a page.
         match (&door, method) {
-            (Some(d), "GET") if secure && (target == "/" || target.starts_with("/?") || join_path(target).is_some()) => respond(
+            (Some(d), "GET") if secure && !neighbours && (target == "/" || target.starts_with("/?") || join_path(target).is_some()) => respond(
                 &mut *stream,
                 "200 OK",
                 "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' wss:; media-src 'self' blob:; img-src data:; frame-ancestors 'none'\r\n",
@@ -294,16 +435,27 @@ fn connection(shared: Arc<Shared>, tcp: TcpStream, peer: SocketAddr, door: Optio
     }
     let config = WebSocketConfig::default().max_message_size(Some(MAX_MESSAGE_BYTES)).max_frame_size(Some(MAX_MESSAGE_BYTES));
     let mut ws = WebSocket::from_partially_read(stream, rest, Role::Server, Some(config));
+    armed.store(false, Ordering::Relaxed);
     if raw.set_read_timeout(Some(Duration::from_millis(10))).is_err() {
         return;
     }
+    // Where they really come from: behind the proxy, the last address it put down.
+    let outside_ip = outside.as_deref().and_then(|f| f.rsplit(',').next()?.trim().parse::<IpAddr>().ok());
+    let source = outside_ip.unwrap_or(peer.ip()).to_canonical();
+    let _outside_pass = match outside_ip {
+        Some(ip) => match Pass::take(&shared, ip, false) {
+            Some(p) => Some(p),
+            None => return,
+        },
+        None => None,
+    };
     let conn = shared.next.fetch_add(1, Ordering::SeqCst);
-    let (tx, rx): (Sender<ServerMsg>, Receiver<ServerMsg>) = channel();
+    let (tx, rx): (SyncSender<ServerMsg>, Receiver<ServerMsg>) = sync_channel(MAX_QUEUED);
     lock(&shared.conns).insert(conn, tx);
-    match outside.as_deref().map(|f| f.rsplit(',').next().unwrap_or("").trim().parse::<IpAddr>()) {
-        Some(Ok(ip)) => log::info!("connection {conn} from outside, {ip}"),
-        Some(Err(_)) => log::info!("connection {conn} from outside"),
-        None => log::info!("connection {conn} from {peer}"),
+    match (&outside, outside_ip) {
+        (Some(_), Some(ip)) => log::info!("connection {conn} from outside, {ip}"),
+        (Some(_), None) => log::info!("connection {conn} from outside"),
+        (None, _) => log::info!("connection {conn} from {peer}"),
     }
     let welcome = lock(&shared.hub).welcome();
     let mut alive = ws.send(Message::text(encode(&welcome))).is_ok();
@@ -311,10 +463,16 @@ fn connection(shared: Arc<Shared>, tcp: TcpStream, peer: SocketAddr, door: Optio
     // A budget of messages that refills: 120 a second (a pointer under remote control moves
     // often), bursts of 240.
     let (mut budget, mut refilled) = (240.0f64, Instant::now());
+    let mut wrong = 0u32;
     while alive && !shared.stop.load(Ordering::SeqCst) {
         loop {
             match rx.try_recv() {
-                Ok(msg) => alive &= ws.send(Message::text(encode(&msg))).is_ok(),
+                Ok(msg) => {
+                    if ws.send(Message::text(encode(&msg))).is_err() {
+                        alive = false; // not another ten seconds for every message still queued
+                        break;
+                    }
+                }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     alive = false;
@@ -345,11 +503,18 @@ fn connection(shared: Arc<Shared>, tcp: TcpStream, peer: SocketAddr, door: Optio
                         }
                         Vec::new()
                     }
+                    Some(ClientMsg::Join { .. }) if wrong >= MAX_WRONG || !lock(&shared.gate).may_try(source) => {
+                        vec![(conn, ServerMsg::Error { code: ErrorCode::TooMany, message: "Too many wrong passcodes. Try again later.".into() })]
+                    }
                     Some(msg) => {
                         let leaving = matches!(msg, ClientMsg::Leave);
                         let out = lock(&shared.hub).handle(conn, msg, crate::now_ms(), &mut crate::random_u64);
                         if leaving {
                             shared.media.gone(conn);
+                        }
+                        if out.iter().any(|(_, m)| matches!(m, ServerMsg::Error { code: ErrorCode::WrongPasscode, .. })) {
+                            wrong += 1;
+                            lock(&shared.gate).guessed_wrong(source);
                         }
                         out
                     }
@@ -368,13 +533,15 @@ fn connection(shared: Arc<Shared>, tcp: TcpStream, peer: SocketAddr, door: Optio
             Err(_) => alive = false,
         }
     }
-    let _ = ws.close(None);
-    let _ = ws.flush();
+    // Out of the meeting first; the goodbye may wait on someone who doesn't read.
     lock(&shared.conns).remove(&conn);
     shared.media.gone(conn);
     let out = lock(&shared.hub).disconnect(conn);
     deliver(&shared, out);
     log::info!("connection {conn} closed");
+    let _ = raw.set_write_timeout(Some(Duration::from_secs(1)));
+    let _ = ws.close(None);
+    let _ = ws.flush();
 }
 
 fn offer(shared: &Shared, conn: ConnId, sdp: &str, direct: Option<IpAddr>) -> Vec<Out> {

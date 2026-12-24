@@ -10,7 +10,7 @@ meetcraft-model.workspace = true
 meetcraft-proto.workspace = true
 meetcraft-engine.workspace = true
 meetcraft-net.workspace = true
-meetcraft-media.workspace = true
+meetcraft-media = { workspace = true, features = ["devices"] }
 meetcraft-mcp.workspace = true
 serde_json.workspace = true
 log.workspace = true

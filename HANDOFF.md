@@ -43,8 +43,7 @@ internet" in `README.md`.
 - Run by hand on one computer: screen sharing, remote control, changing devices.
 - The public door ran behind a Caddy proxy with a relay for UDP; picture and sound crossed both
   ways with headless Chromium. Firefox, Safari and phones are untried.
-- Next, by what hurts most: echo cancellation, `wss` for the app itself (today only browsers can
-  join through a public address), a TCP/TURN fallback for networks that block UDP, reconnection.
+- Next, by what hurts most: echo cancellation, a TCP/TURN fallback for networks that block UDP, reconnection.
 
 ## Before publishing
 - The app's id is `tech.yaya.meetcraft` (yaya.tech is the publisher). Changing it later loses

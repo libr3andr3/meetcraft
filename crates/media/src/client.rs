@@ -138,6 +138,9 @@ impl Drop for MediaClient {
 
 /// The address of this computer that packets to `server` leave from.
 fn local_ip_toward(server: &str) -> Result<IpAddr, String> {
+    // A name alone is one behind TLS (`https://meet.example.org`); which port hardly matters here.
+    let port_given = server.rsplit_once(':').is_some_and(|(_, p)| p.parse::<u16>().is_ok());
+    let server = if port_given { server.to_string() } else { format!("{server}:443") };
     let target = server.to_socket_addrs().map_err(|e| format!("{server}: {e}"))?.next().ok_or_else(|| format!("{server}: no address"))?;
     let probe = UdpSocket::bind(if target.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" }).map_err(|e| e.to_string())?;
     // Connecting a UDP socket sends nothing; it only asks the system for a route.
